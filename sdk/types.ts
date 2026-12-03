@@ -267,6 +267,18 @@ export interface OverlayExtras {
    * button on this overlay. Absent: shown for an overlay with a `type` or an `onDiscuss` handler.
    */
   discuss?: { tabId?: string } | false
+  /**
+   * `'source'`: the title names where the item comes from ("✉ Gmail", "◆ Jira"), not the item, and the header draws
+   * it small and subtle (your page shows the item's own heading). Absent: the title in bold. Any other value throws.
+   * An older app ignores the key, so send it always.
+   */
+  titleStyle?: 'source'
+  /**
+   * What the overlay is about, as plain text (1-200 characters; control characters become spaces): the app names the
+   * overlay to Claude by it, Discuss's `About:` line. Absent: the title. Send the item's own name (a mail's subject)
+   * when the title names the source (`titleStyle: 'source'`). An older app ignores it.
+   */
+  about?: string
 }
 
 /** A button in an overlay's toolbar. `id` 1-40 of `A-Z a-z 0-9 . _ -`; `label` 1-40 characters of plain text. */
@@ -275,10 +287,25 @@ export interface OverlayButton {
   label: string
   /** A core icon name (as for `PanelHeaderAction`) or a plugin-relative `.svg` path. */
   icon?: string
+  /**
+   * Where the header draws it. The header reads: title, `'start'` buttons (labelled), Discuss with Claude, the buttons
+   * with no slot (labelled), a divider, `'icon'` buttons (icon only, the label as tooltip and accessible name; needs
+   * `icon`), ✕. An older app ignores it and shows the label in its own order.
+   */
+  slot?: 'start' | 'icon'
   primary?: boolean
   disabled?: boolean
   /** Shown as under way; clicks are ignored. */
   busy?: boolean
+  /**
+   * A toggle: `true` draws it pressed (accent text and fill, `aria-pressed`), `false` plain but still a toggle; absent,
+   * a plain button. Send it again with `setButtons` (or your type provider's next answer) when the state changes. Two
+   * adjoining `'start'` toggles (the opener's, or the opener's last and a type button's first) draw as one segmented
+   * control, e.g. an issue / mail switch with the current side pressed. The state is one per overlay, shared by every
+   * view that shows it (the owner's desktop and browsers, guests): a toggle for something per view, such as your page's
+   * drawer, follows the last view that changed it. An older app ignores it.
+   */
+  pressed?: boolean
 }
 
 /** What a plugin that adds buttons for an overlay type is told about the overlay. */
@@ -297,7 +324,13 @@ export interface OverlayInfo {
 
 /** A button another plugin adds to every overlay of a type; `run` gets the overlay's info and, as `from`, who clicked (view, access, a guest's `person`; set by main from the connection it bound, never the page; docs/design-overlay-views.md). An older app never sends `from`. */
 export interface OverlayTypeButton extends OverlayButton {
-  run: (overlay: OverlayInfo, from: ViewFrom) => unknown | Promise<{ close?: true } | void>
+  /**
+   * The click. Answer `{ close: true }` to close the overlay, `{ notice: 'Marked unread' }` to tell the person who
+   * clicked (a short toast in that view only: plain text, one line, at most 200 characters, cut beyond), or both. A
+   * thrown error's message shows there the same way, as an error ("Only the owner can …"), so throw what the person
+   * should read. An older app ignores `notice` and only logs a throw.
+   */
+  run: (overlay: OverlayInfo, from: ViewFrom) => unknown | Promise<{ close?: true; notice?: string } | void>
 }
 
 export type OverlaySpec =
@@ -428,9 +461,9 @@ export interface OverlayHandle {
    */
   onDiscuss(handler: (from: ViewFrom) => Promise<{ text: string } | null> | { text: string } | null): Disposer
   /**
-   * Draw Discuss with Claude as the toolbar's primary (accent) button, or plain again with `false`
-   * (the default): e.g. once the page holds something worth sending. Held until the overlay exists;
-   * a no-op once it ended or while Discuss is not shown. An older app has no such method.
+   * Kept for plugins written for an earlier app, where Discuss with Claude was plain until this said `true`: Discuss is
+   * now always the toolbar's accent button, so the call changes nothing (a non-boolean still throws). An older app
+   * has no such method.
    */
   setDiscussPrimary(on: boolean): void
   /**
@@ -493,6 +526,8 @@ export interface OverlayNote {
   /** Bumped by every change. */
   readonly rev: number
   readonly author: NoteAuthor
+  /** When the app added it (ms since 1970; an edit keeps it). Absent on a note an older app stored. */
+  readonly at?: number
 }
 
 /** One key's notes: the note for Claude (`global`, '' for none) and the notes, at most 200. */
@@ -1267,7 +1302,7 @@ export interface PluginContext {
      * It has 500 ms: a slower or throwing provider is skipped (logged in your plugin's log). The
      * info's data came from the opener, so check it (that an id is yours, that a path is inside the
      * project), and before a button that acts on an account, check `opener` too (OverlayInfo). A click calls that button's `run` (it shows busy until it settles, at most 30 s);
-     * `{ close: true }` closes the overlay. Never reaches the overlay's page. Dropped when the plugin
+     * `{ close: true }` closes the overlay, `{ notice }` (or a thrown error's message) shows in the clicking view. Never reaches the overlay's page. Dropped when the plugin
      * stops. Check `typeof ctx.overlay.buttons === 'function'` first: an older app has none.
      */
     buttons(
